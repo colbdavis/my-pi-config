@@ -1,11 +1,15 @@
 {
+  "npmCommand": [
+    "bun"
+  ],
   "lastChangelogVersion": "1.3.0",
   "theme": "dracula",
-  "defaultProvider": "openai-codex",
-  "defaultModel": "gpt-6.1-sol",
-  "defaultThinkingLevel": "minimal",
+  "defaultProvider": "openai",
+  "defaultModel": "gpt-6.1-terra",
+  "defaultThinkingLevel": "medium",
   "packages": [
-    "../learning/obsidian-learning"
+    "../learning/obsidian-learning",
+    "npm:pi-mistral-native"
   ],
   "extensions": [
     "../learning/.pi/extensions/ask-user-question.ts",
@@ -16,5 +20,7 @@
   "skills": [
     "../learning/.pi/skills/teach",
     "../learning/.pi/skills/visualize"
-  ]
+  ],
+  "deviceId": "27f1290c-f046-4704-80fa-c1a4de76dd78",
+  "hideThinkingBlock": true
 }

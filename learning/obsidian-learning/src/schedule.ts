@@ -1,6 +1,6 @@
 /**
- * Assessment model and spaced-repetition schedule. Pure functions: every rule
- * is listed here, documented in the README, and covered by tests.
+ * Assessment model and legacy pure scheduling functions. The integration uses
+ * assessmentStatus and gradeAssessment only; legacy scheduling is inactive.
  *
  * Evidence levels (what the item *demanded* of the learner):
  *   recognition   — pick/recognize the right statement
@@ -95,6 +95,12 @@ export interface Transition extends ConceptState {
 	rule: string;
 }
 
+export function assessmentStatus(prev: Status, outcome: Outcome, context: AssessmentContext): Status {
+	if (outcome === "fail") return ["practicing", "demonstrated", "needs_review"].includes(prev) ? "needs_review" : "learning";
+	if (outcome === "partial") return prev === "demonstrated" ? "needs_review" : "practicing";
+	return context !== "in-lesson" || prev === "demonstrated" ? "demonstrated" : "practicing";
+}
+
 export function nextState(
 	prev: ConceptState,
 	outcome: Outcome,
@@ -108,14 +114,7 @@ export function nextState(
 	const first = prev.status === "unassessed";
 	const delayed = context !== "in-lesson";
 
-	let status: Status;
-	if (outcome === "fail") {
-		status = ["practicing", "demonstrated", "needs_review"].includes(prev.status) ? "needs_review" : "learning";
-	} else if (outcome === "partial") {
-		status = prev.status === "demonstrated" ? "needs_review" : "practicing";
-	} else {
-		status = delayed ? "demonstrated" : prev.status === "demonstrated" ? "demonstrated" : "practicing";
-	}
+	const status = assessmentStatus(prev.status, outcome, context);
 
 	if (outcome === "fail") {
 		return { status, stage: 0, nextReview: addDays(date, cfg.relearnDays), rule: `fail → relearn in ${cfg.relearnDays} day(s), stage reset to 0` };

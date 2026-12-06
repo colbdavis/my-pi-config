@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { addDays, diffDays, isIsoDate, localDate, localTimestamp } from "../src/dates.ts";
 import { gradeAssessment, type GradedItem, nextState } from "../src/schedule.ts";
+import { buildOverlay } from "../src/overlay.ts";
 import { buildQueue, parseTracker, renderQueueMarkdown, serializeTracker } from "../src/tracker.ts";
 import { askResult, makeVault, quizResult, read, userMsg } from "./helpers/vault.ts";
 
@@ -163,10 +164,19 @@ function setup() {
 	return tv;
 }
 
+test("overlay: filters obsolete default review instructions without modifying the profile", () => {
+	const profile = "## Ripasso\n- Intervalli: 3 → 10 → 30 giorni (poi mantenimento).\n- La data di ripasso è un promemoria.\n- My own preference";
+	const overlay = buildOverlay({ vaultReady: true, initialized: true, mode: "socratic", profile });
+	assert.doesNotMatch(overlay, /Intervalli:|La data di ripasso/);
+	assert.match(overlay, /My own preference/);
+	assert.match(profile, /Intervalli:/);
+});
+
 test("init: creates the skeleton once and never overwrites", () => {
 	const tv = setup();
 	try {
-		for (const f of ["Learning Profile.md", "Mastery Tracker.md", "Review Queue.md"]) assert.ok(fs.existsSync(path.join(tv.root, "8 - Learning System", f)));
+		for (const f of ["Learning Profile.md", "Mastery Tracker.md"]) assert.ok(fs.existsSync(path.join(tv.root, "8 - Learning System", f)));
+		assert.equal(fs.existsSync(path.join(tv.root, "8 - Learning System/Review Queue.md")), false);
 		for (const d of ["Sessions/Transcripts", "Assessments", "Visuals"]) assert.ok(fs.statSync(path.join(tv.root, "8 - Learning System", d)).isDirectory());
 		fs.writeFileSync(path.join(tv.root, "8 - Learning System", "Learning Profile.md"), "MY EDITS");
 		assert.deepEqual(tv.store.init(), []);
@@ -217,15 +227,17 @@ test("assessment: quiz outcome comes from the quiz result, MCQ capped at underst
 		assert.ok(r.warnings.some((w) => w.includes("capped")));
 		assert.equal(r.outcome, "fail");
 		assert.equal(r.after.status, "learning");
-		assert.equal(r.after.nextReview, "2026-10-13");
+		assert.equal(r.after.nextReview, null);
 	} finally {
 		tv.cleanup();
 	}
 });
 
-test("assessment: verified evidence updates tracker, writes evidence file and review queue", () => {
+test("assessment: verified evidence updates tracker and evidence while preserving review queue", () => {
 	const tv = setup();
 	try {
+		const queuePath = path.join(tv.root, "8 - Learning System/Review Queue.md");
+		fs.writeFileSync(queuePath, "Existing queue content\n");
 		const entries = [userMsg("Sono 5: 52 = 4·12 + 4, quindi almeno un mese ne ha 5"), quizResult("q1"), askResult("a1", "uso il soffitto di n/m")];
 		const now = new Date("2026-10-12T08:00:00Z");
 		const r = tv.store.recordAssessment(
@@ -245,11 +257,11 @@ test("assessment: verified evidence updates tracker, writes evidence file and re
 		);
 		assert.equal(r.outcome, "pass");
 		assert.equal(r.after.status, "demonstrated");
-		assert.equal(r.after.nextReview, "2026-10-15");
+		assert.equal(r.after.nextReview, null);
 		assert.ok(r.warnings.some((w) => w.includes("Nota inesistente")));
 		assert.ok(r.warnings.some((w) => w.includes("ambiguous")));
 		const row = parseTracker(read(tv.root, "8 - Learning System/Mastery Tracker.md")).rows[0];
-		assert.deepEqual([row.concept, row.status, row.stage, row.lastAssessed, row.nextReview], ["pigeonhole-principle", "demonstrated", 0, "2026-10-12", "2026-10-15"]);
+		assert.deepEqual([row.concept, row.status, row.stage, row.lastAssessed, row.nextReview], ["pigeonhole-principle", "demonstrated", 0, "2026-10-12", null]);
 		assert.ok(row.notes.includes("Combinatoria - Pigeonhole Principle"));
 		assert.ok(row.notes.some((n) => n.endsWith("Untitled") && n.includes("/")), "ambiguous note linked by path");
 		const ev = read(tv.root, r.file);
@@ -257,19 +269,17 @@ test("assessment: verified evidence updates tracker, writes evidence file and re
 		assert.match(ev, /quiz `q1` \(verified\)/);
 		assert.match(ev, /verbatim quote verified/);
 		assert.match(ev, /pi_session: sess-1/);
-		const queueMd = read(tv.root, "8 - Learning System/Review Queue.md");
-		const dueToday = queueMd.split("## Due today")[1].split("## ")[0];
-		const upcoming = queueMd.split("## Upcoming")[1];
-		assert.ok(!dueToday.includes("pigeonhole-principle"), "not due today");
-		assert.ok(upcoming.includes("`pigeonhole-principle`") && upcoming.includes("2026-10-15"), "listed as upcoming");
-		// A later failed review: misconception becomes recurring, schedule shrinks.
+		assert.equal(fs.readFileSync(queuePath, "utf8"), "Existing queue content\n");
+		assert.doesNotMatch(ev, /next_review:|Prossimo ripasso/);
+		// A later failed assessment: misconception becomes recurring.
 		const r2 = tv.store.recordAssessment(
 			{ concept: "pigeonhole-principle", context: "review", items: [{ level: "application", question: "q", evidence: { type: "chat", quote: "Sono 5" }, outcome: "incorrect", misconceptions: ["floor vs ceiling"] }] },
 			entries,
 			{ now: new Date("2026-10-15T08:00:00Z") },
 		);
 		assert.equal(r2.after.status, "needs_review");
-		assert.equal(r2.after.nextReview, "2026-10-16");
+		assert.equal(r2.after.nextReview, null);
+		assert.equal(fs.readFileSync(queuePath, "utf8"), "Existing queue content\n");
 		const row2 = parseTracker(read(tv.root, "8 - Learning System/Mastery Tracker.md")).rows[0];
 		assert.deepEqual(row2.misconceptions, [{ label: "floor vs ceiling", count: 2 }]);
 	} finally {
@@ -290,7 +300,7 @@ test("assessment: manual tracker corrections are respected as the previous state
 			{ now: new Date("2026-10-12T08:00:00Z") },
 		);
 		assert.deepEqual([r.before.status, r.before.stage], ["demonstrated", 2]);
-		assert.deepEqual([r.after.stage, r.after.nextReview], [3, "2026-11-11"]);
+		assert.deepEqual([r.after.stage, r.after.nextReview], [2, "2026-10-01"]);
 	} finally {
 		tv.cleanup();
 	}

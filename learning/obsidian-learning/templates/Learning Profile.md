@@ -25,8 +25,7 @@ tags:
 8. Spiegazione diretta solo se la chiedo esplicitamente (oppure `/learn-mode direct`).
 
 ## Ripasso
-- Intervalli: 3 → 10 → 30 giorni (poi mantenimento ogni 30). Ripasso fallito: si ripete dopo 1 giorno. Parziale: si torna all'intervallo precedente.
-- La data di ripasso è un promemoria per richiamare, non una garanzia di ritenzione.
+- Spaced repetition is managed in Anki, not by the learning integration.
 
 ## Lingua
 - Rispondi in italiano salvo diversa richiesta; i termini tecnici anche in inglese.

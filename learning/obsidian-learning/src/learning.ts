@@ -3,7 +3,6 @@
  *
  *   Learning Profile.md   user-authored preferences (seeded once, never overwritten)
  *   Mastery Tracker.md    source of truth (Markdown table, hand-editable)
- *   Review Queue.md       generated view of the tracker
  *   Assessments/          one file per assessment: verified evidence (append-only)
  *   Sessions/             session summaries (consolidated, written by the tutor)
  *   Sessions/Transcripts/ raw md-log transcripts
@@ -25,20 +24,17 @@ import { resolveInVault } from "./paths.ts";
 import {
 	type AssessmentContext,
 	gradeAssessment,
+	assessmentStatus,
 	type ItemOutcome,
 	type Level,
-	nextState,
 	type Outcome,
 	type Status,
 	type Transition,
 } from "./schedule.ts";
 import {
 	addMisconceptions,
-	buildQueue,
 	emptyRow,
 	parseTracker,
-	type Queue,
-	renderQueueMarkdown,
 	serializeTracker,
 	slugify,
 	type TrackerDoc,
@@ -59,7 +55,7 @@ tags:
 
 > [!info] Fonte di verità dello stato di apprendimento
 > Puoi correggere a mano qualsiasi cella. **Status**: \`unassessed\`, \`learning\`, \`practicing\`, \`demonstrated\`, \`needs_review\`.
-> **Stage** = ripassi ritardati superati di fila (0–3). Date nel formato \`YYYY-MM-DD\`.
+> Le colonne legacy Stage e Next review sono conservate senza aggiornamenti. Date nel formato \`YYYY-MM-DD\`.
 > Un concetto diventa \`demonstrated\` solo con evidenza verificata (risposte tue in una verifica ritardata o in un problema svolto da solo) — mai perché esiste una nota o perché una lezione è finita. Le prove sono nella cartella Assessments.
 `;
 
@@ -245,9 +241,6 @@ export class LearningStore {
 	get trackerRel() {
 		return this.rel("Mastery Tracker.md");
 	}
-	get queueRel() {
-		return this.rel("Review Queue.md");
-	}
 	get profileRel() {
 		return this.rel("Learning Profile.md");
 	}
@@ -285,10 +278,6 @@ export class LearningStore {
 		};
 		seed(this.profileRel, () => profileTemplate ?? fs.readFileSync(path.join(PKG_DIR, "templates", "Learning Profile.md"), "utf8"));
 		seed(this.trackerRel, () => serializeTracker({ ...parseTracker(TRACKER_PREAMBLE), warnings: [] }));
-		if (!fs.existsSync(this.safeAbs(this.queueRel))) {
-			this.regenerateQueue(new Date());
-			created.push(this.queueRel);
-		}
 		this.vault.refresh(true);
 		return created;
 	}
@@ -309,21 +298,6 @@ export class LearningStore {
 
 	today(now = new Date()): string {
 		return localDate(now, this.vault.cfg.timezone);
-	}
-
-	queue(now = new Date()): { queue: Queue; warnings: string[] } {
-		const doc = this.loadTracker();
-		return { queue: buildQueue(doc.rows, this.today(now)), warnings: doc.warnings };
-	}
-
-	/** Rewrite Review Queue.md only when its content changed (avoids sync churn). */
-	regenerateQueue(now = new Date()): Queue {
-		const { queue } = this.queue(now);
-		const md = renderQueueMarkdown(queue);
-		const abs = this.vault.absPath(this.queueRel);
-		const current = fs.existsSync(abs) ? fs.readFileSync(abs, "utf8") : null;
-		if (current !== md) this.write(this.queueRel, md);
-		return queue;
 	}
 
 	readProfile(maxChars = 4000): string | null {
@@ -386,7 +360,8 @@ export class LearningStore {
 		}
 		const before = { status: row.status, stage: row.stage, nextReview: row.nextReview };
 		const date = localDate(now, tz);
-		const after = nextState(before, outcome, input.context, date, this.vault.cfg.schedule);
+		// Retain legacy scheduling cells unchanged; only assessment status is updated.
+		const after = { ...before, status: assessmentStatus(before.status, outcome, input.context), rule: "assessment status updated" };
 
 		const { targets, warnings: refWarnings } = this.resolveNoteRefs(input.notes ?? []);
 		warnings.push(...refWarnings);
@@ -419,7 +394,6 @@ export class LearningStore {
 		});
 		this.write(fileRel, md);
 		this.saveTracker(doc);
-		this.regenerateQueue(now);
 		this.vault.refresh(true);
 		return { concept, outcome, reason, before, after, file: fileRel, warnings, items };
 	}
@@ -551,8 +525,6 @@ function renderAssessment(a: {
 		`outcome: ${a.outcome}`,
 		`status_before: ${a.before.status}`,
 		`status_after: ${a.after.status}`,
-		`stage_after: ${a.after.stage}`,
-		`next_review: ${a.after.nextReview ?? ""}`,
 		...(a.notes.length ? ["notes:", yamlList(a.notes.map((n) => `[[${n}]]`))] : []),
 		...(a.sessionRef ? [`session: ${JSON.stringify(`[[${a.sessionRef}]]`)}`] : []),
 		...(a.piSessionId ? [`pi_session: ${a.piSessionId}`] : []),
@@ -563,8 +535,7 @@ function renderAssessment(a: {
 		"",
 		`- **Esito:** \`${a.outcome}\` — ${a.reason}`,
 		`- **Contesto:** ${a.context}`,
-		`- **Stato:** ${a.before.status} → **${a.after.status}** (stage ${a.before.stage} → ${a.after.stage})`,
-		`- **Prossimo ripasso:** ${a.after.nextReview ?? "—"} (${a.after.rule})`,
+		`- **Stato:** ${a.before.status} → **${a.after.status}**`,
 		...(a.notes.length ? [`- **Note:** ${a.notes.map((n) => `[[${n}]]`).join(", ")}`] : []),
 		"",
 		"## Risposte",

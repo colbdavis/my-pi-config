@@ -50,7 +50,7 @@ a timezone when the file does not specify one. No vault location is hardcoded in
 package source. Create this local configuration before using the vault tools.
 
 In Pi, run `/learn-status`, then `/learn-init`. Initialization seeds the profile,
-tracker and queue once and creates Sessions, Assessments and Visuals. It does not
+and tracker once and creates Sessions, Assessments and Visuals. It does not
 replace existing files. `/learn-init` also links each maker workspace's `viz/`
 directory to learning Visuals; existing `viz/` directories are retained.
 
@@ -58,17 +58,16 @@ directory to learning Visuals; existing `viz/` directories are retained.
 
 | Command / prompt | Behavior |
 |---|---|
-| `/learn-status` | Reload configuration; report coverage and reviews |
+| `/learn-status` | Reload configuration; report coverage |
 | `/learn-init` | Initialize learning state without replacing existing files |
 | `/learn-session Aritmetica modulare` | Create a raw transcript and prefill `/md-log …`; press Enter to link |
-| `/learn-review` | Select due or overdue concepts and start assessment |
 | `/learn-mode direct` | Explicit direct explanation mode |
 | `/learn-mode socratic` | Restore hints-first tutoring |
 | `/learn-allow-daily` | Unlock daily notes for this Pi session |
 | `/learn-rollback` | Select an approved edit to undo |
 | `Insegnami aritmetica modulare usando il mio vault.` | Navigate the index, probe knowledge, adapt teaching |
 | `Interrogami sul principio della piccionaia.` | Assess the learner's formulation before proposing a correction |
-| `Cosa devo ripassare oggi?` | Query the tracker and assess due concepts |
+| `Cosa devo ripassare oggi?` | Use Anki for scheduled reviews; optionally practice a chosen concept |
 | `Facciamo una sessione di preparazione CCIT.` | Use roadmap notes and weak patterns with hints first |
 | `Aggiorna i miei appunti con quello che ho imparato.` | Find existing notes, propose precise diffs, obtain approval |
 
@@ -84,11 +83,12 @@ The Learning Profile is editable in Obsidian. It records your 15-question,
 **unverified**. Those are preparation settings, not a claim about published 2027
 rules.
 
-## State and review rules
+## State and assessment rules
 
 `Mastery Tracker.md` is a hand-editable Markdown table with linked notes, status,
-stage, assessment dates, next review, evidence links, misconceptions and sessions.
-`Review Queue.md` is regenerated from it on demand. Assessments preserve actual
+assessment dates, evidence links, misconceptions and sessions. Existing legacy
+stage and review-date cells and `Review Queue.md` are retained but not updated.
+Anki handles spaced repetition. Assessments preserve actual
 learner answers; transcripts and session summaries are distinct from knowledge.
 
 Answers must reference an answered upstream quiz/question call or an exact quote
@@ -102,11 +102,8 @@ application item used no hints, and no item needed a key-step or solution hint.
 Any wrong understanding/application answer, or at least half wrong, fails;
 other outcomes are partial. Recognition alone never suffices to pass.
 
-First evidence schedules +3 days. Successful delayed reviews schedule +10, then
-+30 days, then 30-day maintenance. Failure resets the stage and schedules +1 day;
-partial results use the previous interval. In-lesson success retains an existing
-review date. Dates use the configured local timezone and calendar arithmetic.
-No daemon is installed and no retention guarantee is implied.
+Assessments never schedule reviews or update legacy scheduling data. Assessment
+dates use the configured local timezone.
 
 ## Boundaries and tradeoffs
 
@@ -146,7 +143,7 @@ No daemon is installed and no retention guarantee is implied.
   repetition markers are untouched. Frontmatter parsing supports common note
   fields and lists, not all YAML constructs. Concurrent Syncthing changes can
   race a final hash check; atomic writes protect file integrity, not distributed
-  locking. Assessment/tracker/queue updates are not one filesystem transaction.
+  locking. Assessment/tracker updates are not one filesystem transaction.
 - Scripted SDK tests verify integration, not the teaching quality or fact accuracy
   of a live model. Evidence authenticates the answer; interpretation of hints,
   independence and free-answer correctness still depends on the tutor.

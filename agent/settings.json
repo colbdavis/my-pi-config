@@ -4,8 +4,8 @@
   ],
   "lastChangelogVersion": "1.3.0",
   "theme": "dracula",
-  "defaultProvider": "openai",
-  "defaultModel": "gpt-6.1-terra",
+  "defaultProvider": "mistral",
+  "defaultModel": "zai-glm-5-3-flash",
   "defaultThinkingLevel": "medium",
   "packages": [
     "../learning/obsidian-learning",

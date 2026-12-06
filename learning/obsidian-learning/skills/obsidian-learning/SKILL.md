@@ -1,6 +1,6 @@
 ---
 name: obsidian-learning
-description: Teach, quiz, review and consolidate using the learner's Obsidian vault (indexes, atomic notes, sources, AI chats) and their tracked learning state. Use whenever the learner refers to their notes/vault/appunti, asks to be taught or questioned on a topic they have notes about ("insegnami … usando il mio vault", "interrogami su …"), asks what to review ("cosa devo ripassare oggi?"), wants CCIT / CyberChallenge preparation, or asks to update their notes with what they learned ("aggiorna i miei appunti").
+description: Teach, quiz, review and consolidate using the learner's Obsidian vault (indexes, atomic notes, sources, AI chats) and their tracked learning state. Use whenever the learner refers to their notes/vault/appunti, asks to be taught or questioned on a topic they have notes about ("insegnami … usando il mio vault", "interrogami su …"), wants CCIT / CyberChallenge preparation, or asks to update their notes with what they learned ("aggiorna i miei appunti").
 ---
 
 # Obsidian learning
@@ -38,8 +38,8 @@ Each item = one learner response, with `evidence`:
 - `{type:"chat", quote}` — the learner's chat answer **quoted verbatim**; you grade it
 
 Set `level` (recognition / understanding / application) and `hints` (0 = none … 4 = worked solution) honestly.
-`context`: `in-lesson` (just taught) · `review` (scheduled/delayed retrieval) · `independent` (solved without being taught this session).
-The tool computes pass/partial/fail, status and the next review (3 → 10 → 30 days; fail → 1 day; partial → previous interval). Do not try to "fix" the outcome.
+`context`: `in-lesson` (just taught) · `review` (delayed retrieval) · `independent` (solved without being taught this session).
+The tool computes pass/partial/fail and status. Anki handles spaced repetition; this integration does not schedule reviews. Do not try to "fix" the outcome.
 
 ## Workflow A — "Insegnami <argomento> usando il mio vault"
 
@@ -61,16 +61,16 @@ The tool computes pass/partial/fail, status and the next review (3 → 10 → 30
 
 ## Workflow C — "Cosa devo ripassare oggi?"
 
-1. `learning_state action=due` (overdue first, then due today). If nothing is due, say so and show upcoming dates.
-2. For each due concept: `learning_state action=get` → read its linked notes → active-recall questions first (free answer), then quiz items targeting its **recurring misconceptions**.
-3. `learning_record_assessment context=review` per concept. Report the new dates honestly; a schedule is not a guarantee of retention.
+1. Direct the learner to Anki for scheduled reviews; this integration does not track due dates.
+2. If the learner chooses a concept to practice, use `learning_state action=get` and read its linked notes; ask active-recall questions targeting recurring misconceptions.
+3. Record verified answers with `learning_record_assessment context=review`.
 
 ## Workflow D — "Facciamo una sessione di preparazione CCIT"
 
 1. Read the profile (injected) and the roadmap notes it links (`vault_search "CCIT piano"`, `vault_read` relevant sections only).
 2. `learning_state action=list` → prioritize `needs_review`, `learning`, recurring misconceptions, and roadmap clusters with no evidence.
 3. Pretest practice: timed-style MCQ/short answers (15 questions / 62 min ≈ 4 min each — the profile marks what is unverified; never assert official durations that are not verified). Programming practice: one problem at a time; ask for their approach first; hints by ladder; never paste a full solution first. Let them run their own code.
-4. Record each concept with `context: independent` (or `review` if due), hints counted.
+4. Record each concept with `context: independent` (or `review` for delayed retrieval), hints counted.
 
 ## Workflow E — "Aggiorna i miei appunti con quello che ho imparato"
 
@@ -100,4 +100,4 @@ unrestricted child or change configuration yourself to bypass this policy.
 
 ## Commands the learner can use
 
-`/learn-init` · `/learn-status` · `/learn-review` · `/learn-session <topic>` · `/learn-mode socratic|direct` · `/learn-allow-daily` · `/learn-rollback`
+`/learn-init` · `/learn-status` · `/learn-session <topic>` · `/learn-mode socratic|direct` · `/learn-allow-daily` · `/learn-rollback`

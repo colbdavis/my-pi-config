@@ -80,18 +80,20 @@ test('E: rejection, no UI and a file changed during approval never apply a propo
   }
 });
 
-test('C: persisted due review loads in a fresh session and success reschedules by ten days', async () => {
+test('C: persisted assessment loads in a fresh session without rescheduling', async () => {
   const tv = makeVault(); tv.store.init();
   const today = tv.store.today();
   tv.store.recordAssessment({ concept: 'pigeonhole-principle', context: 'independent', notes: [PIGEON], items: [{ question: 'Spiega', level: 'understanding', outcome: 'correct', evidence: { type: 'chat', quote: 'Almeno cinque.' } }] }, [userMsg('Almeno cinque.')]);
   const doc = tv.store.loadTracker(); doc.rows[0].nextReview = addDays(today, -1); tv.store.saveTracker(doc);
   const h = await openSession(tv);
   try {
-    const results = await h.run('Cosa devo ripassare oggi?', [tc('learning_state', { action: 'due' }), tc('learning_state', { action: 'get', concept: 'pigeonhole-principle' }), tc('quiz', quiz, 'q'), tc('learning_record_assessment', { concept: 'pigeonhole-principle', context: 'review', items: [item] })]);
+    const results = await h.run('Interrogami sul principio della piccionaia.', [ctx => { assert.doesNotMatch(ctx.systemPrompt, /Reviews \(today|Intervalli: 3 → 10 → 30/); return tc('learning_state', { action: 'get', concept: 'pigeonhole-principle' }); }, tc('quiz', quiz, 'q'), tc('learning_record_assessment', { concept: 'pigeonhole-principle', context: 'review', items: [item] })]);
     assert.ok(results.every(r => !r.isError), JSON.stringify(results));
-    assert.equal(results[0].details.overdue, 1);
-    assert.equal(results.at(-1).details.nextReview, addDays(today, 10));
-    assert.equal(tv.store.loadTracker().rows[0].stage, 1);
+    assert.match(results[0].content[0].text, /demonstrated/);
+    assert.equal(results.at(-1).details.status, 'demonstrated');
+    assert.equal('nextReview' in results.at(-1).details, false);
+    assert.equal(tv.store.loadTracker().rows[0].stage, 0);
+    assert.equal(tv.store.loadTracker().rows[0].nextReview, addDays(today, -1));
   } finally { await h.close(); tv.cleanup(); }
 });
 

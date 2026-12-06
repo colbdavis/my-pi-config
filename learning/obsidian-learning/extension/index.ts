@@ -9,7 +9,7 @@
  *   bridge    learning_subagent_brief (Eero's agents on the existing `subagents` extension)
  *   guard     tool_call hook blocking general tools from reaching the vault
  *
- * Commands: /learn-init /learn-status /learn-review /learn-session /learn-mode
+ * Commands: /learn-init /learn-status /learn-session /learn-mode
  *           /learn-allow-daily /learn-rollback
  */
 
@@ -152,18 +152,6 @@ export default function obsidianLearning(pi: ExtensionAPI) {
 		return ok;
 	}
 
-	function updateStatus(ctx: ExtensionContext) {
-		const s = tryEnsure();
-		if (!s || !s.store.isInitialized()) return;
-		try {
-			const { queue } = s.store.queue();
-			const due = queue.overdue.length + queue.dueToday.length;
-			ctx.ui.setStatus("obsidian-learning", due ? ctx.ui.theme.fg("warning", `📚 ${due} review${due === 1 ? "" : "s"} due`) : ctx.ui.theme.fg("dim", "📚 no reviews due"));
-		} catch {
-			/* status is best-effort */
-		}
-	}
-
 	function applyCodingMode(ctx: ExtensionContext) {
 		const active = pi.getActiveTools();
 		const available = new Set(pi.getAllTools().map((tool) => tool.name));
@@ -224,7 +212,6 @@ export default function obsidianLearning(pi: ExtensionAPI) {
 		}
 		codingEnabled = true;
 		applyCodingMode(ctx);
-		updateStatus(ctx);
 	});
 
 	pi.on("before_agent_start", async (event) => {
@@ -233,17 +220,10 @@ export default function obsidianLearning(pi: ExtensionAPI) {
 		let overlay: string;
 		if (!s) overlay = buildOverlay({ vaultReady: false, vaultProblem: cfgError ?? undefined, initialized: false, mode });
 		else {
-			let queue;
-			try {
-				queue = s.store.isInitialized() ? s.store.queue().queue : undefined;
-			} catch {
-				queue = undefined;
-			}
 			overlay = buildOverlay({
 				vaultReady: true,
 				initialized: s.store.isInitialized(),
 				mode,
-				queue,
 				profile: s.store.readProfile(),
 				activeTranscript,
 			});
@@ -442,7 +422,7 @@ export default function obsidianLearning(pi: ExtensionAPI) {
 			const statusOf = (p: string) => {
 				const base = path.posix.basename(p, ".md");
 				const row = doc?.rows.find((r) => r.notes.some((n) => n === base || n === p.replace(/\.md$/, "")));
-				return row ? `${row.concept}: ${row.status}${row.nextReview ? `, next ${row.nextReview}` : ""}` : "untracked";
+				return row ? `${row.concept}: ${row.status}` : "untracked";
 			};
 			const p = entry.parsed!;
 			const res = p.links.map((l) => resolveLink(vault, entry.path, l));
@@ -473,14 +453,13 @@ export default function obsidianLearning(pi: ExtensionAPI) {
 		name: "learning_state",
 		label: "Learning state",
 		description:
-			"Read the learner's tracked learning state (8 - Learning System/Mastery Tracker.md). action=due: overdue + due-today reviews (and regenerates Review Queue.md); action=get: one concept with its recent assessments and recurring misconceptions; action=list: all tracked concepts.",
-		promptSnippet: "Due reviews / concept status, misconceptions and assessment history",
+			"Read the learner's tracked learning state (8 - Learning System/Mastery Tracker.md). action=get: one concept with its recent assessments and recurring misconceptions; action=list: all tracked concepts.",
+		promptSnippet: "Concept status, misconceptions and assessment history",
 		promptGuidelines: [
-			"Use learning_state action=due when the learner asks what to review; quiz each due concept and record it with learning_record_assessment context=review.",
 			"Use learning_state action=get before assessing a concept, to design questions around its recurring misconceptions.",
 		],
 		parameters: Type.Object({
-			action: StringEnum(["due", "get", "list"] as const),
+			action: StringEnum(["get", "list"] as const),
 			concept: Type.Optional(Type.String({ description: "Concept id (for action=get)." })),
 		}),
 		async execute(_id, params, _s, _u, ctx) {
@@ -488,29 +467,10 @@ export default function obsidianLearning(pi: ExtensionAPI) {
 			if (!store.isInitialized()) return text("The learning directory is not initialized. Ask the learner to run /learn-init.");
 			const doc = store.loadTracker();
 			const warn = doc.warnings.length ? `\n\nTracker warnings (the learner may need to fix these by hand):\n${doc.warnings.map((w) => `- ${w}`).join("\n")}` : "";
-			if (params.action === "due") {
-				const q = store.regenerateQueue();
-				updateStatus(ctx);
-				const fmt = (i: (typeof q.overdue)[number]) =>
-					`- ${i.concept} · ${i.status} · stage ${i.stage} · due ${i.nextReview}${i.daysOverdue ? ` (${i.daysOverdue}d overdue)` : ""} · notes: ${i.notes.map((n) => `[[${n}]]`).join(", ") || "none"}${i.recurringMisconceptions.length ? ` · recurring misconceptions: ${i.recurringMisconceptions.join("; ")}` : ""}`;
-				return text(
-					[
-						`Today: ${q.today}`,
-						`Overdue (${q.overdue.length}):`,
-						...q.overdue.map(fmt),
-						`Due today (${q.dueToday.length}):`,
-						...q.dueToday.map(fmt),
-						`Needs attention, no date (${q.unscheduled.length}):`,
-						...q.unscheduled.map((i) => `- ${i.concept} · ${i.status}`),
-						`Upcoming 14 days: ${q.upcoming.map((i) => `${i.concept} (${i.nextReview})`).join(", ") || "none"}`,
-					].join("\n") + warn,
-					{ overdue: q.overdue.length, dueToday: q.dueToday.length },
-				);
-			}
 			if (params.action === "list") {
 				if (!doc.rows.length) return text(`No concepts tracked yet.${warn}`);
 				return text(
-					doc.rows.map((r) => `- ${r.concept}: ${r.status}, stage ${r.stage}, last ${r.lastAssessed ?? "—"}, next ${r.nextReview ?? "—"}${r.misconceptions.length ? `, misconceptions: ${r.misconceptions.map((m) => `${m.label}×${m.count}`).join("; ")}` : ""}`).join("\n") + warn,
+					doc.rows.map((r) => `- ${r.concept}: ${r.status}, last ${r.lastAssessed ?? "—"}${r.misconceptions.length ? `, misconceptions: ${r.misconceptions.map((m) => `${m.label}×${m.count}`).join("; ")}` : ""}`).join("\n") + warn,
 				);
 			}
 			if (!params.concept) return text("concept is required for action=get");
@@ -524,7 +484,7 @@ export default function obsidianLearning(pi: ExtensionAPI) {
 				.map((n) => `- ${n.path}: ${n.parsed!.frontmatter.data.outcome} (${n.parsed!.frontmatter.data.context})`);
 			return text(
 				[
-					`${row.concept}: status ${row.status}, stage ${row.stage}, last assessed ${row.lastAssessed ?? "—"}, next review ${row.nextReview ?? "—"}`,
+					`${row.concept}: status ${row.status}, last assessed ${row.lastAssessed ?? "—"}`,
 					`Notes: ${row.notes.map((n) => `[[${n}]]`).join(", ") || "none"}`,
 					`Misconceptions: ${row.misconceptions.map((m) => `${m.label}${m.count > 1 ? ` (×${m.count}, recurring)` : ""}`).join("; ") || "none recorded"}`,
 					`Sessions: ${row.sessions.map((s) => `[[${s}]]`).join(", ") || "none"}`,
@@ -545,10 +505,10 @@ export default function obsidianLearning(pi: ExtensionAPI) {
 		name: "learning_record_assessment",
 		label: "Record assessment",
 		description:
-			"Record a completed assessment of ONE concept. Every item must point at real learner output in this session: a quiz toolCallId (graded by the quiz tool itself), an ask_user_question toolCallId, or a verbatim quote of the learner's chat message. Computes outcome (pass/partial/fail), status, and next review deterministically, writes an Assessment file, and updates Mastery Tracker.md + Review Queue.md. Lessons without learner answers cannot be recorded.",
-		promptSnippet: "Record verified learner evidence for one concept (updates status + review schedule)",
+			"Record a completed assessment of ONE concept. Every item must point at real learner output in this session: a quiz toolCallId (graded by the quiz tool itself), an ask_user_question toolCallId, or a verbatim quote of the learner's chat message. Computes outcome (pass/partial/fail) and status deterministically, writes an Assessment file, and updates Mastery Tracker.md. Lessons without learner answers cannot be recorded.",
+		promptSnippet: "Record verified learner evidence for one concept (updates status)",
 		promptGuidelines: [
-			"Call learning_record_assessment after assessing a concept: context=in-lesson right after teaching it, review for scheduled/delayed retrieval, independent for problems the learner solved without being taught in this session.",
+			"Call learning_record_assessment after assessing a concept: context=in-lesson right after teaching it, review for delayed retrieval, independent for problems the learner solved without being taught in this session.",
 			"In learning_record_assessment items, set level honestly (recognition / understanding / application) and hints = highest hint level given (0 = none). Multiple-choice quiz items count at most as understanding.",
 			"Never invent evidence for learning_record_assessment: use only toolCallIds of answered quizzes/questions and exact quotes of the learner.",
 		],
@@ -583,15 +543,14 @@ export default function obsidianLearning(pi: ExtensionAPI) {
 				);
 				assessmentsThisSession.push(res.file);
 				pi.appendEntry("obsidian-learning-assessment", { file: res.file, concept: res.concept });
-				updateStatus(ctx);
 				return text(
 					[
 						`Recorded ${res.concept}: outcome ${res.outcome} (${res.reason}).`,
-						`Status ${res.before.status} → ${res.after.status}; stage ${res.before.stage} → ${res.after.stage}; next review ${res.after.nextReview} (${res.after.rule}).`,
+						`Status ${res.before.status} → ${res.after.status}.`,
 						`Evidence file: ${res.file}`,
 						...(res.warnings.length ? ["Warnings:", ...res.warnings.map((w) => `- ${w}`)] : []),
 					].join("\n"),
-					{ outcome: res.outcome, status: res.after.status, nextReview: res.after.nextReview, file: res.file },
+					{ outcome: res.outcome, status: res.after.status, file: res.file },
 				);
 			} catch (e) {
 				if (e instanceof LearningError) throw new Error(`Not recorded: ${e.message}`);
@@ -801,13 +760,12 @@ export default function obsidianLearning(pi: ExtensionAPI) {
 					vizNote = ` · could not create ./viz symlink: ${(e as Error).message}`;
 				}
 			}
-			updateStatus(ctx);
 			ctx.ui.notify(created.length ? `Created: ${created.join(", ")}${vizNote}` : `Already initialized${vizNote}`, "info");
 		},
 	});
 
 	pi.registerCommand("learn-status", {
-		description: "Show obsidian-learning configuration, vault coverage and due reviews",
+		description: "Show obsidian-learning configuration and vault coverage",
 		handler: async (_args, ctx) => {
 			cfg = null;
 			vault = null;
@@ -827,31 +785,10 @@ export default function obsidianLearning(pi: ExtensionAPI) {
 				...(activeTranscript ? [`Transcript: ${activeTranscript}`] : []),
 			];
 			if (s.store.isInitialized()) {
-				const { queue, warnings } = s.store.queue();
-				lines.push(`Reviews: ${queue.overdue.length} overdue, ${queue.dueToday.length} due today, ${queue.upcoming.length} upcoming`);
+				const { warnings } = s.store.loadTracker();
 				if (warnings.length) lines.push(`Tracker warnings: ${warnings.join(" | ")}`);
 			}
 			ctx.ui.notify(lines.join("\n"), "info");
-		},
-	});
-
-	pi.registerCommand("learn-review", {
-		description: "Show today's due/overdue reviews and optionally start the review quiz",
-		handler: async (_args, ctx) => {
-			const s = tryEnsure();
-			if (!s) return ctx.ui.notify(`obsidian-learning: ${cfgError}`, "error");
-			if (!s.store.isInitialized()) return ctx.ui.notify("Run /learn-init first.", "warning");
-			const q = s.store.regenerateQueue();
-			updateStatus(ctx);
-			const due = [...q.overdue, ...q.dueToday];
-			if (!due.length) return ctx.ui.notify(`Nothing due today (${q.today}). Upcoming: ${q.upcoming.map((i) => `${i.concept} ${i.nextReview}`).join(", ") || "none"}`, "info");
-			const opts = [`Review all ${due.length} due concept(s)`, ...due.map((i) => `${i.concept} — due ${i.nextReview}${i.daysOverdue ? ` (${i.daysOverdue}d overdue)` : ""}`), "Cancel"];
-			const pick = await ctx.ui.select(`Reviews for ${q.today}`, opts);
-			if (!pick || pick === "Cancel") return;
-			const concepts = pick.startsWith("Review all") ? due.map((i) => i.concept) : [due[opts.indexOf(pick) - 1].concept];
-			pi.sendUserMessage(
-				`Avvia il ripasso programmato di: ${concepts.join(", ")}. Per ciascuno usa learning_state action=get, leggi le note collegate, interrogami (prima richiamo attivo, niente soluzioni) e registra con learning_record_assessment context=review.`,
-			);
 		},
 	});
 
